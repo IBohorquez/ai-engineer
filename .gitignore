@@ -1,0 +1,35 @@
+# Model artifacts
+*.joblib
+model.joblib
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+dist/
+build/
+.Python
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editors / IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Test images and generated outputs in project_3 folders
+project_3-deploy-cpu/cat.jpg
+project_3-deploy-cpu/segmented_output.png
+project_3-deploy-cpu/seg_tiger.png
+project_3-deploy-gpu/cat.jpg
+project_3-deploy-gpu/segmented_output.png

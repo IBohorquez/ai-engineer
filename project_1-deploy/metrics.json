@@ -1,0 +1,17 @@
+{
+  "model_type": "LinearRegression",
+  "rmse": 0.745581383012776,
+  "r2": 0.5757877060324512,
+  "n_train_rows": 16512,
+  "n_test_rows": 4128,
+  "feature_names": [
+    "MedInc",
+    "HouseAge",
+    "AveRooms",
+    "AveBedrms",
+    "Population",
+    "AveOccup",
+    "Latitude",
+    "Longitude"
+  ]
+}
