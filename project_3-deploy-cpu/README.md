@@ -77,6 +77,7 @@ All commands are run from the `ai-engineer/` root directory. Replace `[YOUR_PROJ
 ```bash
 PROJECT_ID="[YOUR_PROJECT_ID]"
 REPO_NAME="repo-for-ai"
+REGION_ARTIFACT_REGISTRY="us-central1"
 
 IMAGE_NAME_CPU_LOCAL="project-3-api-cpu"
 IMAGE_NAME_CPU_REMOTE="project-3-api-cpu-gcp"
@@ -90,10 +91,11 @@ MEMORY_CPU="8Gi"
 CPU_COUNT=4
 TIMEOUT=300
 CONCURRENCY=1
-MAX_INSTANCES=1
 
-IMAGE_URI_CPU="${REGION_CPU}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${IMAGE_NAME_CPU_REMOTE}:${IMAGE_TAG_CPU_REMOTE}"
+IMAGE_URI_CPU="${REGION_ARTIFACT_REGISTRY}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${IMAGE_NAME_CPU_REMOTE}:${IMAGE_TAG_CPU_REMOTE}"
 ```
+
+> `REGION_ARTIFACT_REGISTRY` is where the Docker image is stored in Artifact Registry (always `us-central1`). It is kept as a separate variable from `REGION_CPU` because in the GPU variant the deploy region differs from the registry region.
 
 **Step 2 — Tag for Artifact Registry**
 
@@ -139,13 +141,23 @@ curl -X POST "${SERVICE_URL_CPU}/segment" \
   --output segmented_melanoma.jpg
 ```
 
+**Step 7 — Cleanup**
+
+Delete the service when done to avoid ongoing GCP costs:
+
+```bash
+gcloud run services delete "${SERVICE_NAME_CPU}" --region "${REGION_CPU}" --quiet
+
+# Verify deletion
+gcloud run services list --region "${REGION_CPU}"
+```
+
 ---
 
 ## API reference
 
 | Method | Endpoint | Description | Request | Response |
 |---|---|---|---|---|
-| GET | `/` | Root info | — | `{"message": "...", "model_type": "vit_b", "device": "cpu"}` |
 | GET | `/health` | Health check | — | `{"status": "ok"}` |
 | POST | `/segment` | Segment image, return overlay PNG | `multipart/form-data`, field `file` (any image format) | `image/png` — colour-overlaid segmentation |
 | POST | `/segment-info` | Segment image, return JSON metadata | `multipart/form-data`, field `file` (any image format) | JSON with `num_masks` and per-mask area, bbox, IoU, stability scores |

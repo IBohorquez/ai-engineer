@@ -74,12 +74,6 @@ curl -X POST "http://localhost:8080/predict" \
       }'
 ```
 
-Expected response:
-
-```json
-{"prediction": 4.151943026861071}
-```
-
 ---
 
 ## Cloud Run deployment
@@ -91,13 +85,16 @@ All commands are run from the `ai-engineer/` root directory. Replace `[YOUR_PROJ
 ```bash
 PROJECT_ID="[YOUR_PROJECT_ID]"
 REGION="us-central1"
+REGION_ARTIFACT_REGISTRY="us-central1"
 REPO_NAME="repo-for-ai"
 IMAGE_NAME="project-1-api-gcp"
 IMAGE_TAG="1.0"
-IMAGE_URI="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${IMAGE_NAME}:${IMAGE_TAG}"
+IMAGE_URI="${REGION_ARTIFACT_REGISTRY}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${IMAGE_NAME}:${IMAGE_TAG}"
 SERVICE_NAME="project-1-api-gcp-serv"
 MAX_INSTANCES=1
 ```
+
+> `REGION_ARTIFACT_REGISTRY` is the region where the Docker image is stored in Artifact Registry (always `us-central1`). `REGION` is the region where the Cloud Run service is deployed. For project 1 both are `us-central1`, but they are kept as separate variables to match the pattern used in projects 2, 3, and 4.
 
 **Step 2 — Build and push with Cloud Build**
 
@@ -145,15 +142,25 @@ curl -X POST "${SERVICE_URL}/predict" \
       }'
 ```
 
+**Step 7 — Cleanup**
+
+Delete the service when done to avoid ongoing GCP costs:
+
+```bash
+gcloud run services delete "${SERVICE_NAME}" --region "${REGION}" --quiet
+
+# Verify deletion
+gcloud run services list --region "${REGION}"
+```
+
 ---
 
 ## API reference
 
-| Method | Endpoint | Description | Request body | Response |
-|---|---|---|---|---|
-| GET | `/` | Root info | — | `{"message": "House Price Prediction API is running"}` |
-| GET | `/health` | Health check | — | `{"status": "ok", "model_loaded": true, "model_path": "..."}` |
-| POST | `/predict` | Predict house price | JSON with 8 features (see below) | `{"prediction": <float>}` |
+| Method | Endpoint | Description | Body |
+|---|---|---|---|
+| GET | `/health` | Health check | — |
+| POST | `/predict` | Predict house price | JSON with 8 features (see below) |
 
 **`/predict` request body fields:**
 

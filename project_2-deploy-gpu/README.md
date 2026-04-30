@@ -34,13 +34,6 @@ Same as the CPU variant — the `llama3.2:1b` model is baked into the Docker ima
 **Cloud Run:**
 - GPU quota must be requested and approved in the `us-east4` region
 - Instance type: `nvidia-l4`
-- Quota name: `NVIDIA_L4_GPU_ALLOCATION` in `us-east4`
-
----
-
-## Performance vs CPU
-
-GPU inference with `llama3.2:1b` is typically 10–20× faster than CPU inference. The CPU variant is suitable for low-traffic or cost-sensitive deployments; the GPU variant is recommended for interactive use cases where response latency matters.
 
 ---
 
@@ -73,10 +66,7 @@ curl "http://localhost:8080/health"
 ```bash
 curl -X POST "http://localhost:8080/generate" \
   -H "Content-Type: application/json" \
-  -d '{
-        "prompt": "Explain what Docker is in simple words.",
-        "stream": false
-      }'
+  -d '{"prompt": "Explain what Docker is in simple words.", "stream": false}'
 ```
 
 ---
@@ -90,6 +80,7 @@ All commands are run from the `ai-engineer/` root directory. Replace `[YOUR_PROJ
 ```bash
 PROJECT_ID="[YOUR_PROJECT_ID]"
 REPO_NAME="repo-for-ai"
+REGION_ARTIFACT_REGISTRY="us-central1"
 
 IMAGE_NAME_GPU_LOCAL="project-2-api-gpu"
 IMAGE_NAME_GPU_REMOTE="project-2-api-gpu-gcp"
@@ -107,8 +98,10 @@ TIMEOUT=300
 CONCURRENCY=1
 MAX_INSTANCES=1
 
-IMAGE_URI_GPU="${REGION_GPU}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${IMAGE_NAME_GPU_REMOTE}:${IMAGE_TAG_GPU_REMOTE}"
+IMAGE_URI_GPU="${REGION_ARTIFACT_REGISTRY}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${IMAGE_NAME_GPU_REMOTE}:${IMAGE_TAG_GPU_REMOTE}"
 ```
+
+> `REGION_ARTIFACT_REGISTRY` is always `us-central1` — this is where the Docker image is stored in Artifact Registry. `REGION_GPU` (`us-east4`) is where the Cloud Run service is deployed. The image URI always uses `REGION_ARTIFACT_REGISTRY`, never `REGION_GPU`.
 
 **Step 2 — Tag for Artifact Registry**
 
@@ -157,15 +150,25 @@ curl -X POST "${SERVICE_URL_GPU}/generate" \
   -d '{"prompt": "Explain what Docker is in simple words.", "stream": false}'
 ```
 
+**Step 7 — Cleanup**
+
+Delete the service when done to avoid ongoing GCP costs:
+
+```bash
+gcloud run services delete "${SERVICE_NAME_GPU}" --region "${REGION_GPU}" --quiet
+
+# Verify deletion
+gcloud run services list --region "${REGION_GPU}"
+```
+
 ---
 
 ## API reference
 
-| Method | Endpoint | Description | Request body | Response |
-|---|---|---|---|---|
-| GET | `/` | Root info | — | `{"message": "...", "model": "llama3.2:1b"}` |
-| GET | `/health` | Health check (also checks Ollama is ready) | — | `{"status": "ok"}` |
-| POST | `/generate` | Generate text from a prompt | `{"prompt": str, "stream": bool}` | `{"model": str, "response": str, "done": bool}` |
+| Method | Endpoint | Description | Body |
+|---|---|---|---|
+| GET | `/health` | Health check (also checks Ollama is ready) | — |
+| POST | `/generate` | Generate text from a prompt | `{"prompt": str, "stream": bool}` |
 
 **`/generate` request body fields:**
 

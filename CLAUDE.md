@@ -1,6 +1,6 @@
 # CLAUDE.md — ai-engineer portfolio
 
-This repository is a portfolio of 3 AI engineering projects, each demonstrating
+This repository is a portfolio of 4 AI engineering projects, each demonstrating
 a different production deployment pattern using Docker and Google Cloud Run.
 Claude Code reads this file to understand the structure and goals of this repo.
 
@@ -54,7 +54,19 @@ ai-engineer/
 │   ├── app.py
 │   └── README.md                    ← create if missing
 │
-└── project_3-deploy-gpu/            ← Segment Anything Model, GPU version
+├── project_3-deploy-gpu/            ← Segment Anything Model, GPU version
+│   ├── Dockerfile
+│   ├── requirements.txt
+│   ├── app.py
+│   └── README.md                    ← create if missing
+│
+├── project_4-deploy-cpu/            ← YOLO segmentation, CPU version
+│   ├── Dockerfile
+│   ├── requirements.txt
+│   ├── app.py
+│   └── README.md                    ← create if missing
+│
+└── project_4-deploy-gpu/            ← YOLO segmentation, GPU version
     ├── Dockerfile
     ├── requirements.txt
     ├── app.py
@@ -63,14 +75,29 @@ ai-engineer/
 
 ---
 
+## GCP regions — important rule
+
+There are TWO different region concepts in GCP. Always keep them separate:
+
+- **REGION_ARTIFACT_REGISTRY** — where the Docker image is stored.
+  Always `us-central1` for ALL projects.
+- **REGION_CPU / REGION_GPU** — where the Cloud Run service is deployed.
+  CPU services: `us-central1`. GPU services: `us-east4`.
+
+Projects 2, 3, and 4 use `REGION_ARTIFACT_REGISTRY` as a separate variable
+for the image URI, because the GPU service deploys to `us-east4` but the
+image is always stored in `us-central1`. Use this same pattern consistently
+when writing documentation for all projects.
+
+---
+
 ## Project summaries
 
 ### Project 1 — Scikit-learn regression API
 
 **What it does:** Trains a regression model on the California Housing dataset
-(scikit-learn built-in) to predict house prices. Exposes the trained model via
-a FastAPI REST API. Demonstrates a clean train → save → deploy pipeline using
-two separate Docker images.
+to predict house prices. Exposes the trained model via a FastAPI REST API.
+Demonstrates a clean train → save → deploy pipeline using two separate Docker images.
 
 **Endpoints:**
 - `GET  /health`   — health check
@@ -94,6 +121,9 @@ two separate Docker images.
 `model.joblib` is the handoff artifact. Training container writes it to the
 host via `-v $(pwd):/workspace`. The deploy image copies it in at build time.
 
+**GCP note:** image built with `gcloud builds submit` (Cloud Build),
+stored in Artifact Registry at `us-central1`, deployed to Cloud Run `us-central1`.
+
 ---
 
 ### Project 2 — Ollama LLM API (CPU and GPU)
@@ -113,24 +143,71 @@ it via a FastAPI REST API. Two variants: CPU-only and GPU-accelerated.
 }
 ```
 
-**Key pattern:** model baked into the image at build time (no download at
-runtime). CPU vs GPU difference is in the Dockerfile base image and the
-`--gpus all` flag at runtime.
+**Key pattern:** model baked into the image at build time.
+Images built locally with `docker build`, pushed to Artifact Registry
+(`us-central1`), CPU deployed to Cloud Run `us-central1`,
+GPU deployed to Cloud Run `us-east4`.
 
 ---
 
 ### Project 3 — Segment Anything Model API (CPU and GPU)
 
-**What it does:** Deploys Meta's Segment Anything Model (SAM) as a REST API
-for image segmentation. Accepts an image file upload, returns a segmented
-PNG image. Use case demonstrated: melanoma image segmentation.
+**What it does:** Deploys Meta's Segment Anything Model (SAM) as a REST API.
+Accepts an image file upload, returns a segmented PNG. Use case: melanoma
+image segmentation.
 
 **Endpoints:**
 - `GET  /health`   — health check
-- `POST /segment`  — accepts multipart file upload, returns segmented PNG image
+- `POST /segment`  — accepts multipart image file, returns segmented PNG
 
-**Key pattern:** model weights baked into the image at build time.
-GPU variant uses CUDA-enabled base image and `--gpus all` at runtime.
+**Inference example:**
+```bash
+curl -X POST "http://localhost:8080/segment" \
+  -H "accept: image/png" \
+  -F "file=@melanoma.jpg" \
+  --output segmented_melanoma.jpg
+```
+
+**Key pattern:** same as project 2. Artifact Registry always `us-central1`.
+CPU deployed to `us-central1`, GPU deployed to `us-east4`.
+
+---
+
+### Project 4 — YOLO Segmentation API (CPU and GPU)
+
+**What it does:** Deploys a YOLO segmentation model as a REST API.
+Accepts an image file, returns either a segmented image or a JSON with
+detection results. Use case: people segmentation in street scenes.
+
+**Endpoints:**
+- `GET  /health`        — health check
+- `POST /segment`       — accepts multipart image file, returns segmented PNG
+- `POST /segment-info`  — accepts multipart image file, returns JSON with
+                          detection details (classes, bounding boxes, scores)
+
+**Inference example:**
+```bash
+FILE=people_street.png
+curl -X POST "http://localhost:8080/segment" \
+  -F "file=@$FILE" -o yolo_segmented_people_street.png && \
+curl -X POST "http://localhost:8080/segment-info" \
+  -F "file=@$FILE" -o results_people_street.json
+```
+
+**Key pattern:** same build/push pattern as projects 2 and 3.
+REGION_ARTIFACT_REGISTRY is always `us-central1` for image storage,
+even for the GPU variant which deploys to `us-east4`.
+
+**Cleanup commands (apply to all projects):**
+```bash
+# Delete services when done (avoid ongoing GCP costs)
+gcloud run services delete "${SERVICE_NAME_CPU}" --region "${REGION_CPU}" --quiet
+gcloud run services delete "${SERVICE_NAME_GPU}" --region "${REGION_GPU}" --quiet
+
+# Verify deletion
+gcloud run services list --region "${REGION_CPU}"
+gcloud run services list --region "${REGION_GPU}"
+```
 
 ---
 
@@ -138,10 +215,8 @@ GPU variant uses CUDA-enabled base image and `--gpus all` at runtime.
 
 - `model.joblib` must be in `.gitignore` — binary artifact, regenerated by
   running the training container
-- No real GCP project IDs, credentials, or API keys committed in any file.
-  Use the placeholder `[YOUR_PROJECT_ID]` in documentation wherever
-  `ai-engineer-493223` would appear
-- `.env.example` files if environment variables are needed
+- No real GCP project IDs committed anywhere — always use `[YOUR_PROJECT_ID]`
+  as placeholder wherever `ai-engineer-493223` would appear
 - All Dockerfiles, requirements.txt, app.py, train.py, metrics.json committed
 
 ---
@@ -192,17 +267,17 @@ curl -X POST "http://localhost:8080/predict" \
 ### PROJECT 1 — Google Cloud Run
 
 ```bash
-# Set parameters (replace [YOUR_PROJECT_ID] with your real project)
 PROJECT_ID="[YOUR_PROJECT_ID]"
 REGION="us-central1"
+REGION_ARTIFACT_REGISTRY="us-central1"
 REPO_NAME="repo-for-ai"
 IMAGE_NAME="project-1-api-gcp"
 IMAGE_TAG="1.0"
-IMAGE_URI="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${IMAGE_NAME}:${IMAGE_TAG}"
+IMAGE_URI="${REGION_ARTIFACT_REGISTRY}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${IMAGE_NAME}:${IMAGE_TAG}"
 SERVICE_NAME="project-1-api-gcp-serv"
 MAX_INSTANCES=1
 
-# Build image using Cloud Build and push to Artifact Registry
+# Build with Cloud Build and push to Artifact Registry
 gcloud builds submit ./project_1-deploy --tag "${IMAGE_URI}"
 
 # Deploy to Cloud Run
@@ -232,6 +307,12 @@ curl -X POST "${SERVICE_URL}/predict" \
         "Latitude": 37.88,
         "Longitude": -122.23
       }'
+
+# Delete service when done (avoid ongoing GCP costs)
+gcloud run services delete "${SERVICE_NAME}" --region "${REGION}" --quiet
+
+# Verify deletion
+gcloud run services list --region "${REGION}"
 ```
 
 ---
@@ -253,18 +334,15 @@ curl "http://localhost:8080/health"
 # Inference
 curl -X POST "http://localhost:8080/generate" \
   -H "Content-Type: application/json" \
-  -d '{
-        "prompt": "Explain what Docker is in simple words.",
-        "stream": false
-      }'
+  -d '{"prompt": "Explain what Docker is in simple words.", "stream": false}'
 ```
 
 ### PROJECT 2 — Google Cloud Run
 
 ```bash
-# Set parameters (replace [YOUR_PROJECT_ID] with your real project)
 PROJECT_ID="[YOUR_PROJECT_ID]"
 REPO_NAME="repo-for-ai"
+REGION_ARTIFACT_REGISTRY="us-central1"
 
 IMAGE_NAME_CPU_LOCAL="project-2-api-cpu"
 IMAGE_NAME_CPU_REMOTE="project-2-api-cpu-gcp"
@@ -291,8 +369,8 @@ TIMEOUT=300
 CONCURRENCY=1
 MAX_INSTANCES=1
 
-IMAGE_URI_CPU="${REGION_CPU}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${IMAGE_NAME_CPU_REMOTE}:${IMAGE_TAG_CPU_REMOTE}"
-IMAGE_URI_GPU="${REGION_GPU}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${IMAGE_NAME_GPU_REMOTE}:${IMAGE_TAG_GPU_REMOTE}"
+IMAGE_URI_CPU="${REGION_ARTIFACT_REGISTRY}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${IMAGE_NAME_CPU_REMOTE}:${IMAGE_TAG_CPU_REMOTE}"
+IMAGE_URI_GPU="${REGION_ARTIFACT_REGISTRY}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${IMAGE_NAME_GPU_REMOTE}:${IMAGE_TAG_GPU_REMOTE}"
 
 # Tag for Artifact Registry
 docker tag "${IMAGE_NAME_CPU_LOCAL}:${IMAGE_TAG_CPU_LOCAL}" "${IMAGE_URI_CPU}"
@@ -333,19 +411,25 @@ SERVICE_URL_CPU=$(gcloud run services describe "${SERVICE_NAME_CPU}" \
 SERVICE_URL_GPU=$(gcloud run services describe "${SERVICE_NAME_GPU}" \
   --region "${REGION_GPU}" --format="value(status.url)")
 
-# Health check
+# Health check + inference — CPU
 curl -f "${SERVICE_URL_CPU}/health"
-curl -f "${SERVICE_URL_GPU}/health"
-
-# Inference — CPU
 curl -X POST "${SERVICE_URL_CPU}/generate" \
   -H "Content-Type: application/json" \
   -d '{"prompt": "Explain what Docker is in simple words.", "stream": false}'
 
-# Inference — GPU
+# Health check + inference — GPU
+curl -f "${SERVICE_URL_GPU}/health"
 curl -X POST "${SERVICE_URL_GPU}/generate" \
   -H "Content-Type: application/json" \
   -d '{"prompt": "Explain what Docker is in simple words.", "stream": false}'
+
+# Delete services when done (avoid ongoing GCP costs)
+gcloud run services delete "${SERVICE_NAME_CPU}" --region "${REGION_CPU}" --quiet
+gcloud run services delete "${SERVICE_NAME_GPU}" --region "${REGION_GPU}" --quiet
+
+# Verify deletion
+gcloud run services list --region "${REGION_CPU}"
+gcloud run services list --region "${REGION_GPU}"
 ```
 
 ---
@@ -374,9 +458,9 @@ curl -X POST "http://localhost:8080/segment" \
 ### PROJECT 3 — Google Cloud Run
 
 ```bash
-# Set parameters (replace [YOUR_PROJECT_ID] with your real project)
 PROJECT_ID="[YOUR_PROJECT_ID]"
 REPO_NAME="repo-for-ai"
+REGION_ARTIFACT_REGISTRY="us-central1"
 
 IMAGE_NAME_CPU_LOCAL="project-3-api-cpu"
 IMAGE_NAME_CPU_REMOTE="project-3-api-cpu-gcp"
@@ -403,8 +487,130 @@ TIMEOUT=300
 CONCURRENCY=1
 MAX_INSTANCES=1
 
-IMAGE_URI_CPU="${REGION_CPU}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${IMAGE_NAME_CPU_REMOTE}:${IMAGE_TAG_CPU_REMOTE}"
-IMAGE_URI_GPU="${REGION_GPU}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${IMAGE_NAME_GPU_REMOTE}:${IMAGE_TAG_GPU_REMOTE}"
+IMAGE_URI_CPU="${REGION_ARTIFACT_REGISTRY}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${IMAGE_NAME_CPU_REMOTE}:${IMAGE_TAG_CPU_REMOTE}"
+IMAGE_URI_GPU="${REGION_ARTIFACT_REGISTRY}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${IMAGE_NAME_GPU_REMOTE}:${IMAGE_TAG_GPU_REMOTE}"
+
+# Tag for Artifact Registry
+docker tag "${IMAGE_NAME_CPU_LOCAL}:${IMAGE_TAG_CPU_LOCAL}" "${IMAGE_URI_CPU}"
+docker tag "${IMAGE_NAME_GPU_LOCAL}:${IMAGE_TAG_GPU_LOCAL}" "${IMAGE_URI_GPU}"
+
+# Push to Artifact Registry
+docker push "${IMAGE_URI_CPU}"
+docker push "${IMAGE_URI_GPU}"
+
+# Deploy to Cloud Run — CPU
+gcloud run deploy "${SERVICE_NAME_CPU}" \
+  --image "${IMAGE_URI_CPU}" \
+  --region "${REGION_CPU}" \
+  --port "${PORT}" \
+  --memory "${MEMORY_CPU}" \
+  --cpu "${CPU_COUNT}" \
+  --timeout "${TIMEOUT}" \
+  --concurrency "${CONCURRENCY}" \
+  --allow-unauthenticated
+
+# Deploy to Cloud Run — GPU
+gcloud run deploy "${SERVICE_NAME_GPU}" \
+  --image "${IMAGE_URI_GPU}" \
+  --region "${REGION_GPU}" \
+  --port "${PORT}" \
+  --gpu "${GPU_COUNT}" \
+  --gpu-type "${GPU_TYPE}" \
+  --cpu "${CPU_FOR_GPU_USE}" \
+  --memory "${MEMORY_CPU_FOR_GPU}" \
+  --timeout "${TIMEOUT}" \
+  --concurrency "${CONCURRENCY}" \
+  --max-instances "${MAX_INSTANCES}" \
+  --no-gpu-zonal-redundancy \
+  --allow-unauthenticated
+
+# Get service URLs
+SERVICE_URL_CPU=$(gcloud run services describe "${SERVICE_NAME_CPU}" \
+  --region "${REGION_CPU}" --format="value(status.url)")
+SERVICE_URL_GPU=$(gcloud run services describe "${SERVICE_NAME_GPU}" \
+  --region "${REGION_GPU}" --format="value(status.url)")
+
+# Health check + inference — CPU
+curl -f "${SERVICE_URL_CPU}/health"
+curl -X POST "${SERVICE_URL_CPU}/segment" \
+  -H "accept: image/png" \
+  -F "file=@melanoma.jpg" \
+  --output segmented_melanoma.jpg
+
+# Health check + inference — GPU
+curl -f "${SERVICE_URL_GPU}/health"
+curl -X POST "${SERVICE_URL_GPU}/segment" \
+  -H "accept: image/png" \
+  -F "file=@melanoma.jpg" \
+  --output segmented_melanoma_gpu.jpg
+
+# Delete services when done (avoid ongoing GCP costs)
+gcloud run services delete "${SERVICE_NAME_CPU}" --region "${REGION_CPU}" --quiet
+gcloud run services delete "${SERVICE_NAME_GPU}" --region "${REGION_GPU}" --quiet
+
+# Verify deletion
+gcloud run services list --region "${REGION_CPU}"
+gcloud run services list --region "${REGION_GPU}"
+```
+
+---
+
+### PROJECT 4 — Locally
+
+```bash
+# Build images
+docker build -t project-4-api-cpu:1.0 ./project_4-deploy-cpu
+docker build -t project-4-api-gpu:1.0 ./project_4-deploy-gpu
+
+# Run locally (pick one)
+docker run --rm -p 8080:8080 project-4-api-cpu:1.0
+docker run --gpus all --rm -p 8080:8080 project-4-api-gpu:1.0
+
+# Health check
+curl -f "http://localhost:8080/health"
+
+# Inference — segmented image + detection JSON in one shot
+FILE=people_street.png
+curl -X POST "http://localhost:8080/segment" \
+  -F "file=@$FILE" -o yolo_segmented_people_street.png && \
+curl -X POST "http://localhost:8080/segment-info" \
+  -F "file=@$FILE" -o results_people_street.json
+```
+
+### PROJECT 4 — Google Cloud Run
+
+```bash
+PROJECT_ID="[YOUR_PROJECT_ID]"
+REPO_NAME="repo-for-ai"
+REGION_ARTIFACT_REGISTRY="us-central1"
+
+IMAGE_NAME_CPU_LOCAL="project-4-api-cpu"
+IMAGE_NAME_CPU_REMOTE="project-4-api-cpu-gcp"
+IMAGE_TAG_CPU_LOCAL="1.0"
+IMAGE_TAG_CPU_REMOTE="1.0"
+REGION_CPU="us-central1"
+
+IMAGE_NAME_GPU_LOCAL="project-4-api-gpu"
+IMAGE_NAME_GPU_REMOTE="project-4-api-gpu-gcp"
+IMAGE_TAG_GPU_LOCAL="1.0"
+IMAGE_TAG_GPU_REMOTE="1.0"
+REGION_GPU="us-east4"
+
+SERVICE_NAME_CPU="project-4-api-cpu-gcp-serv"
+SERVICE_NAME_GPU="project-4-api-gpu-gcp-serv"
+PORT=8080
+MEMORY_CPU="8Gi"
+CPU_COUNT=4
+GPU_COUNT=1
+GPU_TYPE="nvidia-l4"
+CPU_FOR_GPU_USE=4
+MEMORY_CPU_FOR_GPU="16Gi"
+TIMEOUT=300
+CONCURRENCY=1
+MAX_INSTANCES=1
+
+IMAGE_URI_CPU="${REGION_ARTIFACT_REGISTRY}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${IMAGE_NAME_CPU_REMOTE}:${IMAGE_TAG_CPU_REMOTE}"
+IMAGE_URI_GPU="${REGION_ARTIFACT_REGISTRY}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${IMAGE_NAME_GPU_REMOTE}:${IMAGE_TAG_GPU_REMOTE}"
 
 # Tag for Artifact Registry
 docker tag "${IMAGE_NAME_CPU_LOCAL}:${IMAGE_TAG_CPU_LOCAL}" "${IMAGE_URI_CPU}"
@@ -451,16 +657,25 @@ curl -f "${SERVICE_URL_CPU}/health"
 curl -f "${SERVICE_URL_GPU}/health"
 
 # Inference — CPU
+FILE=people_street.png
 curl -X POST "${SERVICE_URL_CPU}/segment" \
-  -H "accept: image/png" \
-  -F "file=@melanoma.jpg" \
-  --output segmented_melanoma.jpg
+  -F "file=@$FILE" -o yolo_segmented_people_street.png && \
+curl -X POST "${SERVICE_URL_CPU}/segment-info" \
+  -F "file=@$FILE" -o results_people_street.json
 
 # Inference — GPU
 curl -X POST "${SERVICE_URL_GPU}/segment" \
-  -H "accept: image/png" \
-  -F "file=@melanoma.jpg" \
-  --output segmented_melanoma_gpu.jpg
+  -F "file=@$FILE" -o yolo_segmented_people_street.png && \
+curl -X POST "${SERVICE_URL_GPU}/segment-info" \
+  -F "file=@$FILE" -o results_people_street.json
+
+# Delete services when done (avoid ongoing GCP costs)
+gcloud run services delete "${SERVICE_NAME_CPU}" --region "${REGION_CPU}" --quiet
+gcloud run services delete "${SERVICE_NAME_GPU}" --region "${REGION_GPU}" --quiet
+
+# Verify deletion
+gcloud run services list --region "${REGION_CPU}"
+gcloud run services list --region "${REGION_GPU}"
 ```
 
 ---
@@ -469,9 +684,13 @@ curl -X POST "${SERVICE_URL_GPU}/segment" \
 
 - Do not use `ai-engineer-493223` anywhere in any generated file —
   always replace with `[YOUR_PROJECT_ID]`
-- Do not commit `model.joblib` — it is generated by running the training container
+- Do not commit `model.joblib`
 - Do not modify `train.py`, `app.py`, or any Dockerfile — only generate
   documentation and missing support files (README.md, .gitignore)
 - Do not rename any existing folder
 - Do not add dependencies to any requirements.txt unless explicitly asked
 - Do not change the port — all projects use port 8080
+- Always use `REGION_ARTIFACT_REGISTRY="us-central1"` for image URIs
+  in all projects — never use REGION_GPU for the image URI
+- The root README.md title must be **"AI Engineer Projects"** — do not
+  use "AI Engineer Portfolio" or any other variation

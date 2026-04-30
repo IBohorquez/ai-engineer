@@ -54,10 +54,9 @@ The `-v $(pwd):/workspace` flag mounts your current directory (`ai-engineer/`) a
 
 ```bash
 ls project_1-deploy/model.joblib
-ls project_1-deploy/metrics.json
 ```
 
-Both files should be present. You can now build and run the inference API.
+The file should be present. You can now build and run the inference API.
 
 ---
 

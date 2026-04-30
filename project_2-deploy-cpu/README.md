@@ -54,10 +54,7 @@ curl "http://localhost:8080/health"
 ```bash
 curl -X POST "http://localhost:8080/generate" \
   -H "Content-Type: application/json" \
-  -d '{
-        "prompt": "Explain what Docker is in simple words.",
-        "stream": false
-      }'
+  -d '{"prompt": "Explain what Docker is in simple words.", "stream": false}'
 ```
 
 ---
@@ -71,6 +68,7 @@ All commands are run from the `ai-engineer/` root directory. Replace `[YOUR_PROJ
 ```bash
 PROJECT_ID="[YOUR_PROJECT_ID]"
 REPO_NAME="repo-for-ai"
+REGION_ARTIFACT_REGISTRY="us-central1"
 
 IMAGE_NAME_CPU_LOCAL="project-2-api-cpu"
 IMAGE_NAME_CPU_REMOTE="project-2-api-cpu-gcp"
@@ -83,11 +81,11 @@ PORT=8080
 MEMORY_CPU="4Gi"
 CPU_COUNT=2
 TIMEOUT=300
-CONCURRENCY=1
-MAX_INSTANCES=1
 
-IMAGE_URI_CPU="${REGION_CPU}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${IMAGE_NAME_CPU_REMOTE}:${IMAGE_TAG_CPU_REMOTE}"
+IMAGE_URI_CPU="${REGION_ARTIFACT_REGISTRY}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${IMAGE_NAME_CPU_REMOTE}:${IMAGE_TAG_CPU_REMOTE}"
 ```
+
+> `REGION_ARTIFACT_REGISTRY` is where the Docker image is stored in Artifact Registry (always `us-central1`). It is kept as a separate variable from `REGION_CPU` because in the GPU variant the deploy region differs from the registry region.
 
 **Step 2 — Tag for Artifact Registry**
 
@@ -131,15 +129,25 @@ curl -X POST "${SERVICE_URL_CPU}/generate" \
   -d '{"prompt": "Explain what Docker is in simple words.", "stream": false}'
 ```
 
+**Step 7 — Cleanup**
+
+Delete the service when done to avoid ongoing GCP costs:
+
+```bash
+gcloud run services delete "${SERVICE_NAME_CPU}" --region "${REGION_CPU}" --quiet
+
+# Verify deletion
+gcloud run services list --region "${REGION_CPU}"
+```
+
 ---
 
 ## API reference
 
-| Method | Endpoint | Description | Request body | Response |
-|---|---|---|---|---|
-| GET | `/` | Root info | — | `{"message": "...", "model": "llama3.2:1b"}` |
-| GET | `/health` | Health check (also checks Ollama is ready) | — | `{"status": "ok"}` |
-| POST | `/generate` | Generate text from a prompt | `{"prompt": str, "stream": bool}` | `{"model": str, "response": str, "done": bool}` |
+| Method | Endpoint | Description | Body |
+|---|---|---|---|
+| GET | `/health` | Health check (also checks Ollama is ready) | — |
+| POST | `/generate` | Generate text from a prompt | `{"prompt": str, "stream": bool}` |
 
 **`/generate` request body fields:**
 
